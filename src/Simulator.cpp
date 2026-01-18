@@ -1,111 +1,148 @@
 #include "Simulator.h"
 #include <fstream>
 #include <iomanip>
+#include <iostream>
 
-std::string Simulatore::generaTarga() {
-    std::uniform_int_distribution<> lettere('A', 'Z');
-    std::uniform_int_distribution<> cifre(0, 9);
+std::string Simulator::generatePlate() {
+    std::uniform_int_distribution<> letters('A', 'Z');
+    std::uniform_int_distribution<> numbers(0, 9);
     std::string t = "";
-    t += (char)lettere(generatore); t += (char)lettere(generatore);
+    t += (char)letters(generator); 
+    t += (char)letters(generator);
     t += "-";
-    t += std::to_string(cifre(generatore)) + std::to_string(cifre(generatore)) + std::to_string(cifre(generatore));
+    t += std::to_string(numbers(generator)) + std::to_string(numbers(generator)) + std::to_string(numbers(generator));
     t += "-";
-    t += (char)lettere(generatore); t += (char)lettere(generatore);
+    t += (char)letters(generator); 
+    t += (char)letters(generator);
     return t;
 }
 
-std::pair<size_t, size_t> Simulatore::scegliPercorso(const Autostrada& a) {
-    size_t nSvincoli = a.getNumeroSvincoli();
+std::pair<GateIndex, GateIndex> Simulator::choosePath(const Highway& highway) {
+    size_t nJunctions = highway.getExitCount();
     
-    // 1. Scegli un ingresso che NON sia l'ultimo (da 1 a N-1)
-    std::uniform_int_distribution<size_t> distIn(1, nSvincoli - 1);
-    size_t in = distIn(generatore);
+    // 1. Sceglie un ingresso che NON sia l'ultimo (da 1 a N-1)
+    std::uniform_int_distribution<size_t> distIn(1, nJunctions - 1);
+    GateIndex entry = distIn(generator);
     
-    // 2. Scegli un'uscita tra quelle che vengono DOPO l'ingresso scelto
-    // In questo modo il loop non serve nemmeno, è matematicamente sicuro
-    std::uniform_int_distribution<size_t> distOut(in + 1, nSvincoli);
-    size_t out = distOut(generatore);
+    // 2. Sceglie un'uscita tra quelle che vengono DOPO l'ingresso scelto
+    std::uniform_int_distribution<size_t> distOut(entry + 1, nJunctions);
+    GateIndex exit = distOut(generator);
     
-    return {in, out};
+    return {entry, exit};
 }
 
-
-std::vector<ProfiloTratto> Simulatore::generaProfiloVelocita(double distanza_totale) {
-    std::uniform_int_distribution<> distV(80, 190);
-    std::uniform_int_distribution<> distT(5, 15);
-    std::vector<ProfiloTratto> p;
-    double km_fatti = 0;
-    while (km_fatti < distanza_totale) {
-        int v = distV(generatore);
-        double t_sec = distT(generatore) * 60.0;
+std::vector<SegmentProfile> Simulator::generateSpeedProfile(double total_distance) {
+    std::uniform_int_distribution<> distV(80, 190); // Velocità tra 80 e 190
+    std::uniform_int_distribution<> distT(5, 15);   // Tempo tra 5 e 15 minuti
+    
+    std::vector<SegmentProfile> p;
+    double kmTraveled = 0;
+    
+    while (kmTraveled < total_distance) {
+        int v = distV(generator);
+        double t_sec = distT(generator) * 60.0;
         double d = (v / 3600.0) * t_sec;
-        if (km_fatti + d > distanza_totale) {
-            t_sec = (distanza_totale - km_fatti) / (v / 3600.0);
-            d = distanza_totale - km_fatti;
+        
+        // Se superiamo la distanza totale, accorciamo l'ultimo tratto
+        if (kmTraveled + d > total_distance) {
+            d = total_distance - kmTraveled;
+            // t = d / v (convertito in secondi)
+            t_sec = d / (v / 3600.0);
         }
+        
         p.push_back({v, t_sec});
-        km_fatti += d;
+        kmTraveled += d;
     }
     return p;
 }
 
-void Simulatore::eseguiSimulazione(const Autostrada& a) {
-    std::ofstream fPass("Data/Passages.txt"); fPass.close(); // Pulisce file
-    for (int i = 0; i < NUM_VEICOLI; ++i) {
-        auto percorso = scegliPercorso(a);
-        VeicoloSimulato v;
-        v.targa = generaTarga();
-        v.id_ingresso = percorso.first;
-        v.id_uscita = percorso.second;
-        v.istante_partenza = calcolaIstantePartenza();
-        v.profilo = generaProfiloVelocita(a.getSvincoloById(v.id_uscita)->getKm() - a.getSvincoloById(v.id_ingresso)->getKm());
+void Simulator::runSimulation(const Highway& a) {
+    std::ofstream fPass("Data/Passages.txt"); 
+    if(fPass.is_open()) fPass.close(); // Pulisce file esistente
+    
+    // Pulisce anche Runs.txt all'inizio
+    std::ofstream fRuns("Data/Runs.txt");
+    if(fRuns.is_open()) fRuns.close();
+
+    for (int i = 0; i < NUM_VEHICLES; ++i) {
+        auto path = choosePath(a);
         
-        scriviRuns("Data/Runs.txt", v, i == 0);
-        auto transiti = calcolaTransitiVeicolo(a, v);
-        scriviPassaggi("Data/Passages.txt", transiti);
+        SimulatedVehicle v;
+        v.plate = generatePlate();
+        v.entry_gate_id = path.first;
+        v.exit_gate_id = path.second;
+        v.departure_time = startTimeCalculator();
+        
+        // Calcolo distanza tra svincolo entrata e uscita
+        double km_entry = a.getExitById(v.entry_gate_id)->getKm();
+        double km_exit = a.getExitById(v.exit_gate_id)->getKm();
+        
+        v.profile = generateSpeedProfile(km_exit - km_entry);
+        
+        writeRuns("Data/Runs.txt", v, i == 0);
+        
+        auto transits = calculateVehicleTransits(a, v);
+        writePassages("Data/Passages.txt", transits);
     }
 }
 
-double Simulatore::calcolaIstantePartenza() {
+double Simulator::startTimeCalculator() {
     std::uniform_real_distribution<> distP(0.5, 10.0);
-    ultimo_istante_partenza += distP(generatore);
-    return ultimo_istante_partenza;
+    last_start_moment += distP(generator);
+    return last_start_moment;
 }
 
-std::vector<Transito> Simulatore::calcolaTransitiVeicolo(const Autostrada& a, const VeicoloSimulato& v) {
-    std::vector<Transito> transiti;
-    double km_in = a.getSvincoloById(v.id_ingresso)->getKm();
-    double km_out = a.getSvincoloById(v.id_uscita)->getKm();
+std::vector<Transit> Simulator::calculateVehicleTransits(const Highway& a, const SimulatedVehicle& v) {
+    std::vector<Transit> transits;
+    double km_in = a.getExitById(v.entry_gate_id)->getKm();
+    double km_out = a.getExitById(v.exit_gate_id)->getKm();
 
-    for (size_t i = 0; i < a.getNumeroVarchi(); ++i) {
-        const Varco* varco = a.getVarco(i);
-        if (varco->getKm() > km_in && varco->getKm() < km_out) {
-            double d_mancante = varco->getKm() - km_in;
-            double t_accumulato = v.istante_partenza;
-            for (auto& tratto : v.profilo) {
-                double d_tratto = (tratto.velocita / 3600.0) * tratto.tempo_secondi;
-                if (d_mancante <= d_tratto) {
-                    transiti.push_back({varco->getId(), v.targa, t_accumulato + (d_mancante / (tratto.velocita / 3600.0))});
+    // Itera su tutti i varchi per vedere quali attraversa
+    for (size_t i = 0; i < a.getGateCount(); ++i) {
+        const Gate* gate = a.getGate(i);
+        
+        // Se il varco è compreso tra entrata e uscita
+        if (gate->getKm() > km_in && gate->getKm() < km_out) {
+            
+            double d_missing = gate->getKm() - km_in;
+            double t_accumulated = v.departure_time;
+            
+            // Scorri il profilo per calcolare il tempo esatto al varco
+            for (auto& segment : v.profile) {
+                double v_km_s = segment.speed / 3600.0;
+                double d_segment = v_km_s * segment.time_seconds;
+                
+                if (d_missing <= d_segment) {
+                    // Trovato il segmento dove passa il varco
+                    double time_in_segment = d_missing / v_km_s;
+                    transits.push_back({gate->getId(), v.plate, t_accumulated + time_in_segment});
                     break;
                 }
-                d_mancante -= d_tratto;
-                t_accumulato += tratto.tempo_secondi;
+                
+                d_missing -= d_segment;
+                t_accumulated += segment.time_seconds;
             }
         }
     }
-    return transiti;
+    return transits;
 }
 
-void Simulatore::scriviRuns(const std::string& filename, const VeicoloSimulato& v, bool first) {
-    std::ofstream f(filename, first ? std::ios::out : std::ios::app);
-    f << v.targa << " " << v.id_ingresso << " " << v.id_uscita << " " << std::fixed << std::setprecision(2) << v.istante_partenza;
-    for (size_t i = 0; i < v.profilo.size(); ++i) {
-        f << " <" << v.profilo[i].velocita << " " << (int)(v.profilo[i].tempo_secondi / 60) << ">" << (i == v.profilo.size() - 1 ? "" : ",");
+void Simulator::writeRuns(const std::string& filename, const SimulatedVehicle& v, bool first) {
+    // Append mode sempre attivo (pulizia fatta in runSimulation)
+    std::ofstream f(filename, std::ios::app);
+    f << v.plate << " " << v.entry_gate_id << " " << v.exit_gate_id << " " 
+      << std::fixed << std::setprecision(2) << v.departure_time;
+      
+    for (size_t i = 0; i < v.profile.size(); ++i) {
+        f << " <" << v.profile[i].speed << " " << (int)(v.profile[i].time_seconds / 60) << ">" 
+          << (i == v.profile.size() - 1 ? "" : ",");
     }
     f << "\n";
 }
 
-void Simulatore::scriviPassaggi(const std::string& filename, const std::vector<Transito>& transiti) {
+void Simulator::writePassages(const std::string& filename, const std::vector<Transit>& transits) {
     std::ofstream f(filename, std::ios::app);
-    for (auto& t : transiti) f << t.id_varco << " " << t.targa << " " << std::fixed << std::setprecision(2) << t.istante << "\n";
+    for (auto& t : transits) {
+        f << t.gate_id << " " << t.plate << " " << std::fixed << std::setprecision(2) << t.instant << "\n";
+    }
 }

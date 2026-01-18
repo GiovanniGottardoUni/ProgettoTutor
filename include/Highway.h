@@ -5,53 +5,223 @@
 #include <string>
 #include <memory>
 
-class NodoAutostradale {
+/**
+ * @class HighwayNode
+ * @brief Classe base astratta che rappresenta un nodo dell'autostrada.
+ *
+ * Un nodo è identificato dalla sua posizione chilometrica
+ * rispetto all'origine (Km 0). Questa classe è la base
+ * per i nodi di tipo Gate e TollExit.
+ */
+class HighwayNode {
 protected:
+    /**
+     * @brief Posizione del nodo in chilometri rispetto al Km 0.
+     */
     double km_;
+
 public:
-    explicit NodoAutostradale(double km) : km_(km) {}
-    virtual ~NodoAutostradale() = default;
-    double getKm() const { return km_; }
+    /**
+     * @brief Costruttore.
+     * @param km Posizione del nodo rispetto al Km 0.
+     */
+    explicit HighwayNode(double km);
+
+    /**
+     * @brief Distruttore virtuale per la gestione polimorfica.
+     */
+    virtual ~HighwayNode() = default;
+
+    /**
+     * @brief Restituisce la posizione chilometrica del nodo.
+     * @return Posizione in chilometri.
+     */
+    double getKm() const;
+
+    /**
+     * @brief Restituisce il tipo del nodo.
+     * @return 'V' se Gate, 'S' se TollExit.
+     */
     virtual char getType() const = 0;
 };
 
-class Svincolo : public NodoAutostradale {
-    size_t id_svincolo_;
+/**
+ * @class TollExit
+ * @brief Rappresenta uno svincolo autostradale.
+ */
+class TollExit : public HighwayNode {
+private:
+    /**
+     * @brief Identificativo univoco dello svincolo.
+     */
+    size_t exit_id_;
+
 public:
-    explicit Svincolo(double km) : NodoAutostradale(km), id_svincolo_(0) {}
-    void setId(size_t id) { id_svincolo_ = id; }
-    size_t getId() const { return id_svincolo_; }
-    char getType() const override { return 'S'; }
+    /**
+     * @brief Costruttore dello svincolo.
+     *
+     * L'identificativo dello svincolo viene inizializzato automaticamente a 0
+     * e successivamente assegnato dal sistema.
+     *
+     * @param km Posizione dello svincolo rispetto al Km 0.
+     */
+    explicit TollExit(double km);
+
+    /**
+     * @brief Assegna l'identificativo allo svincolo.
+     * @param id Identificativo univoco assegnato dal sistema.
+     */
+    void setId(size_t id);
+
+    /**
+     * @brief Restituisce l'identificativo dello svincolo.
+     * @return ID dello svincolo.
+     */
+    size_t getId() const;
+
+    /**
+     * @brief Restituisce il tipo del nodo.
+     * @return Carattere 'S'.
+     * @override
+     */
+    char getType() const override;
 };
 
-class Varco : public NodoAutostradale {
-    size_t id_varco_;
+/**
+ * @class Gate
+ * @brief Rappresenta un varco autostradale.
+ */
+class Gate : public HighwayNode {
+private:
+    /**
+     * @brief Identificativo univoco del varco.
+     */
+    size_t gate_id_;
+
 public:
-    explicit Varco(double km) : NodoAutostradale(km), id_varco_(0) {}
-    void setId(size_t id) { id_varco_ = id; }
-    size_t getId() const { return id_varco_; }
-    char getType() const override { return 'V'; }
+    /**
+     * @brief Costruttore del varco.
+     *
+     * L'identificativo del varco viene inizializzato automaticamente a 0
+     * e successivamente assegnato dal sistema in base all'ordinamento
+     * chilometrico.
+     *
+     * @param km Posizione del varco rispetto al Km 0.
+     */
+    explicit Gate(double km);
+
+    /**
+     * @brief Assegna l'identificativo al varco.
+     * @param id Identificativo assegnato in ordine crescente di distanza.
+     */
+    void setId(size_t id);
+
+    /**
+     * @brief Restituisce l'identificativo del varco.
+     * @return ID del varco.
+     */
+    size_t getId() const;
+
+    /**
+     * @brief Restituisce il tipo del nodo.
+     * @return Carattere 'V'.
+     * @override
+     */
+    char getType() const override;
 };
 
-class Autostrada {
-    std::vector<std::unique_ptr<NodoAutostradale>> tutti_nodi;
-    std::vector<Varco*> varchi_indicizzati;
-    std::vector<Svincolo*> svincoli_indicizzati;
+/**
+ * @class Highway
+ * @brief Modella un'autostrada composta da varchi e svincoli.
+ *
+ * La classe possiede tutti i nodi dell'autostrada e fornisce
+ * accesso ottimizzato ai soli varchi per il calcolo delle distanze.
+ */
+class Highway {
+private:
+    /**
+     * @brief Contenitore proprietario di tutti i nodi dell'autostrada.
+     */
+    std::vector<std::unique_ptr<HighwayNode>> all_nodes;
+
+    /**
+     * @brief Vettore di puntatori osservatori ai varchi indicizzati.
+     */
+    std::vector<Gate*> indexed_gates;
+
+    /**
+     * @brief Vettore di puntatori osservatori agli svincoli indicizzati.
+     */
+    std::vector<TollExit*> indexed_exits;
 
 public:
-    explicit Autostrada(const std::string& path);
-    double getDistanzaTraVarchi(size_t id1, size_t id2) const;
-    const Varco* getVarco(size_t index) const { return varchi_indicizzati[index]; }
-    size_t getNumeroVarchi() const { return varchi_indicizzati.size(); }
-    size_t getNumeroSvincoli() const { return svincoli_indicizzati.size(); }
-    const Svincolo* getSvincoloById(size_t id) const { return svincoli_indicizzati[id-1]; }
-    void stampaMappa() const;
+    /**
+     * @brief Costruttore dell'autostrada.
+     * @param path Percorso del file Highway.txt.
+     */
+    explicit Highway(const std::string& path);
+
+    /**
+     * @brief Calcola la distanza chilometrica tra due varchi.
+     * @param id1 Identificativo del primo varco.
+     * @param id2 Identificativo del secondo varco.
+     * @return Distanza in chilometri tra i due varchi.
+     */
+    double getDistanceBetweenGates(size_t id1, size_t id2) const;
+
+    /**
+     * @brief Restituisce un varco dato il suo indice.
+     * @param index Indice del varco.
+     * @return Puntatore al varco.
+     */
+    const Gate* getGate(size_t index) const;
+
+    /**
+     * @brief Restituisce il numero totale di varchi.
+     * @return Numero di varchi.
+     */
+    size_t getGateCount() const;
+
+    /**
+     * @brief Restituisce il numero totale di svincoli.
+     * @return Numero di svincoli.
+     */
+    size_t getExitCount() const;
+
+    /**
+     * @brief Restituisce uno svincolo dato il suo identificativo.
+     * @param id Identificativo dello svincolo.
+     * @return Puntatore allo svincolo.
+     */
+    const TollExit* getExitById(size_t id) const;
+
 
 private:
-    void leggiFile(const std::string& path);
-    void ordinaNodi();
-    void assegnaID();
-    void validaStruttura();
-    void popolaVarchiIndicizzati();
+    /**
+     * @brief Legge e analizza il file di descrizione dell'autostrada.
+     * @param path Percorso del file di input.
+     */
+    void readFile(const std::string& path);
+
+    /**
+     * @brief Ordina tutti i nodi in base alla posizione chilometrica crescente.
+     */
+    void sortNodes();
+
+    /**
+     * @brief Assegna identificativi univoci a varchi e svincoli.
+     */
+    void assignIds();
+
+    /**
+     * @brief Verifica la validità strutturale dell'autostrada.
+     */
+    void validateStructure();
+
+    /**
+     * @brief Popola i vettori dei varchi e degli svincolii ndicizzati.
+     */
+    void populateIndexedNodes();
 };
+
 #endif
